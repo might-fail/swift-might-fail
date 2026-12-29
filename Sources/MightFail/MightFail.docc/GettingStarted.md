@@ -1,221 +1,91 @@
-# Getting Started 
+# Getting started
 
-A Swift library for handling async and sync errors without `try` and `catch` blocks.
+Choose the tuple that matches what you need after the guard.
 
-## Installation
+## Overview
 
-### Swift Package Manager
+### Install and import
 
-Add MightFail as a dependency to your `Package.swift`:
-
-```swift
-dependencies: [
-    .package(url: "https://github.com/might-fail/swift.git", from: "0.2.1")
-]
-```
-
-Then add it to your target's dependencies:
-
-```swift
-targets: [
-    .target(
-        name: "YourTarget",
-        dependencies: ["MightFail"]),
-]
-```
-
-### Import
-
-Import MightFail in your source files:
+Add the package `https://github.com/might-fail/swift-might-fail.git` from 0.3.0 and select the `MightFail` product. See the [package manifest example](https://github.com/might-fail/swift-might-fail#readme) for SwiftPM.
 
 ```swift
 import MightFail
 ```
 
-## Usage
+### Handle a value or a side effect
 
-MightFail provides a simplified way to handle errors in Swift without traditional try-catch blocks. It works with both synchronous and asynchronous code.
+To read a file and save a copy, guard the data first, then guard the success of the write. The following function also needs `import Foundation`.
 
-### Important
+```swift
+func copyContents(from source: URL, to destination: URL) {
+  let (readError, data) = mightFail { try Data(contentsOf: source) }
+  guard let data else {
+    print("Couldn't read \(source.lastPathComponent). \(readError)")
+    return
+  }
 
-* **Always** guard the success case. 
-* **Never** check the error case.
+  let (writeError, _, saved) = mightFail { try data.write(to: destination) }
+  guard saved else {
+    print("Couldn't write \(destination.lastPathComponent). \(writeError)")
+    return
+  }
 
-```swift 
-// Good
-guard let data else {
-    // handle error
-}
-// Good 
-guard success else {
-    // handle error
-}
-// Bad
-if let error {
-    // handle error
+  print("Copied \(data.count) bytes")
 }
 ```
 
-### Basic Synchronous Usage
+Only read the error on failure. The value in that slot is a placeholder when the call succeeds.
+
+### Optional values
+
+When a lookup returns `String?`, the tuple contains a `String??`. The outer optional says whether the call succeeded. Unwrap it before using `??` to supply a missing value.
 
 ```swift
-// Returns (error, result, success)
-let (error, result, success) = mightFail {
-    return "Success"
-}
-
-// Check success
-guard success else {
+func displayName(lookup: @Sendable () async throws -> String?) async {
+  let (error, name) = await mightFail(lookup)
+  guard let name else {
     print(error)
     return
+  }
+  print(name ?? "Guest")
 }
-
-print(result) // "Success"
 ```
 
-### Simplified Return Type
+If the lookup succeeds with `nil`, this prints `Guest`. If it throws, the guard handles the actual error. Checking a separate `success` flag leaves the extra optional in place.
+
+### Cancellation and actor isolation
+
+Use `await` for an async operation. A synchronous call still uses plain `mightFail` inside an async function.
+
+A lookup can throw `CancellationError` while the caller’s task is still active. The caller can also cancel while the lookup returns a value. This screen dismisses both cases quietly.
 
 ```swift
-// Returns just (error, result)
-let (error, result) = mightFail {
-    return 42
-}
-
-guard let result else {
+func showProfile(load: @Sendable () async throws -> String) async {
+  let (error, profile) = await mightFail(load)
+  guard !Task.isCancelled else { return }
+  guard let profile else {
+    if error is CancellationError { return }
     print(error)
     return
-}
-
-print(result) // 42
-```
-
-### Handling Errors
-
-#### Traditional Error Handling:
-```swift
-var vendingMachine = VendingMachine()
-vendingMachine.coinsDeposited = 8
-do {
-    try buyFavoriteSnack(person: "Alice", vendingMachine: vendingMachine)
-    print("Success! Yum.")
-} catch VendingMachineError.invalidSelection {
-    print("Invalid Selection.")
-} catch VendingMachineError.outOfStock {
-    print("Out of Stock.")
-} catch VendingMachineError.insufficientFunds(let coinsNeeded) {
-    print("Insufficient funds. Please insert an additional \(coinsNeeded) coins.")
-} catch {
-    print("Unexpected error: \(error).")
+  }
+  print(profile)
 }
 ```
 
-#### With MightFail:
-```swift
-let vendingMachine = VendingMachine()
-vendingMachine.coinsDeposited = 8
-let (error, _, success) = mightFail {
-    try buyFavoriteSnack(person: "Alice", vendingMachine: vendingMachine)
-}
-guard success else {
-    switch error {
-    case VendingMachineError.invalidSelection:
-        print("Invalid Selection.")
-    case VendingMachineError.outOfStock:
-        print("Out of Stock.")
-    case VendingMachineError.insufficientFunds(let coinsNeeded):
-        print("Insufficient funds. Please insert an additional \(coinsNeeded) coins.")
-    default:
-        print("Unexpected error: \(error).")
-    }
-    return
-}
-print("Success! Yum.")
-```
+The async overloads take `@Sendable` closures. When you pass a function in, its type needs to satisfy that requirement too. For work that accesses a main-actor screen, mark the closure `{ @MainActor in … }` and return a value that can cross the actor boundary. When you need to preserve the caller's isolation with an ordinary async function parameter, Swift 6.4 also offers `await Result { try await lookup(key) }`.
 
-### Async Support
+### Try several operations
+
+Pass a list to attempt every operation in order. Each result includes its own success flag. Here `files` is an array of file URLs and the failures identify which files need attention.
 
 ```swift
-// Basic async usage
-let (error, result, success) = await mightFail {
-    try await Task.sleep(nanoseconds: 1_000_000)
-    return "Async Success"
-}
+let results = mightFail(files.map { file in
+  { try FileManager.default.removeItem(at: file) }
+})
 
-// Simplified async return
-let (error, result) = await mightFail {
-    try await Task.sleep(nanoseconds: 1_000_000)
-    return 42
+for (file, result) in zip(files, results) where !result.success {
+  print("Couldn't delete \(file.lastPathComponent). \(result.error)")
 }
 ```
 
-### Multiple Operations
-
-You can run multiple operations and get their results:
-
-```swift
-let results = mightFail([
-    { 1 },
-    { throw TestError.simple },
-    { 3 },
-])
-
-// Check results
-for (index, (error, result, success)) in results.enumerated() {
-    guard success else {
-        print("Operation \(index + 1) failed with error: \(error)")
-        continue
-    }
-    
-    print("Operation \(index + 1) succeeded with result: \(result!)")
-}
-```
-
-Or maybe something like this:
-
-```swift
-guard let imageFiles = await memoryStorage.imageFilesStore[imageId] else {
-    return
-}
-let deleteResults = mightFail([
-    { try FileStorage.deleteFile(name: imageFiles.fullSizeName, ext: imageFiles.ext) },
-    { try FileStorage.deleteFile(name: imageFiles.thumbnailName, ext: imageFiles.ext) },
-    { try FileStorage.deleteFile(name: imageFiles.mediumSizeName, ext: imageFiles.ext) },
-])
-
-for deleteResult in deleteResults.filter({ $0.success == false }) {
-    print("Failed to delete image file: \(deleteResult.error)")
-}
-
-for deleteResult in deleteResults.filter({ $0.success == true }) {
-    print("Deleted image file: \(deleteResult.result)")
-}
-```
-
-### Optional Values
-
-If you pass an optional value to mightFail, the first guard is for the error check, you'll need a second guard to see if you have a value.
-
-```swift
-func returnOptional() throws -> String? {
-    return nil
-}
-
-let (error, result) = mightFail {
-    try returnOptional()
-}
-
-// result is String??
-guard let result else {
-    // there was an error, handle it 
-    print(error)
-    return
-}
-
-guard let result else {
-   // no error, but result is nil, handle it 
-   print("No result")
-   return
-}
-
-print(result) // "Success"
-```
+The async batch runs one operation at a time. Even if one throws `CancellationError`, the next one is still attempted. Use your own loop if cancellation should stop the batch.

@@ -1,31 +1,5 @@
-# Other Languages
+# Might Fail for TypeScript
 
-## TypeScript
+The [TypeScript package](https://github.com/might-fail/ts) uses the same idea of handling a failure next to the call.
 
-[TypeScript](https://mightfail.dev/)
-
-```javascript
-import { mightFail } from "might-fail"
-const [networkError, result] = await mightFail(fetch("/posts"))
-
-if (networkError) {
-  // handle network error
-  return
-}
-
-if (!result.ok) {
-  // handle an error response from server
-  return
-}
-
-const [convertToJSONError, posts] = await mightFail(
-  result.json()
-)
-
-if (convertToJSONError) {
-  // handle convertToJSONError
-  return
-}
-
-posts.map((post) => console.log(post.title))
-```
+In Swift, guard the result or the success flag. The error slot always contains a value, even on success. See <doc:GettingStarted> for examples.

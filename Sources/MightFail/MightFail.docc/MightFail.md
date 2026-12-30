@@ -1,12 +1,22 @@
-# `MightFail`
+# ``MightFail``
 
-A Swift package for handling potentially failing operations with ease.
+Handle errors in a `guard` and keep the success path flat.
 
 ## Overview
 
-MightFail provides a set of functions to handle operations that might throw errors, allowing you to handle success and failure cases without using do-catch blocks. It works with both synchronous and asynchronous code.
+Unpack two values when you need the result. Guard the result first. Only read the error when the guard fails. On success the error is a placeholder.
 
-Visit the [GitHub repository](https://github.com/might-fail/swift.git) for more information, issues, and contributions.
+```swift
+let (error, post) = mightFail { try JSONDecoder().decode(Post.self, from: data) }
+guard let post else {
+  print("Couldn't read the post. \(error)")
+  return
+}
+
+show(post)
+```
+
+Unpack three values for a success flag when the operation returns `Void`. Pass an array of operations when you want to attempt every one in order.
 
 ## Topics
 
@@ -14,13 +24,16 @@ Visit the [GitHub repository](https://github.com/might-fail/swift.git) for more 
 
 - <doc:GettingStarted>
 - <doc:DoTryCatchIsBad>
+
+### Handling failures
+
+- ``mightFail(_:)-90d29``
+- ``mightFail(_:)-cq0w``
+- ``mightFail(_:)-51klq``
+- ``mightFail(_:)-2mkjp``
+- ``mightFail(_:)-1rji``
+- ``mightFail(_:)-4qoxi``
+
+### Other languages
+
 - <doc:OtherLanguages>
-
-### Functions
-
-- ``mightFail(_:)-90d29`` - Sync with success
-- ``mightFail(_:)-cq0w`` - Async with success
-- ``mightFail(_:)-51klq`` - Sync without success
-- ``mightFail(_:)-2mkjp`` - Async without success
-- ``mightFail(_:)-1rji`` - Multiple sync operations
-- ``mightFail(_:)-4qoxi`` - Multiple async operations

@@ -1,6 +1,6 @@
+import Foundation
+import MightFail
 import Testing
-
-@testable import MightFail
 
 // MARK: - Test Errors
 enum TestError: Error, Equatable {
@@ -15,13 +15,12 @@ enum TestError: Error, Equatable {
 
   @Test("Successful synchronous operation returns correct result")
   func testSuccessfulSync() throws {
-    let (error, result, success) = mightFail {
+    let (_, result, success) = mightFail {
       return "Success"
     }
 
     #expect(success)
     #expect(result == "Success")
-    #expect(error is NotAnError)
   }
 
   @Test("Failed synchronous operation returns error")
@@ -39,12 +38,11 @@ enum TestError: Error, Equatable {
     func returnInt() throws -> Int {
       return 42
     }
-    let (error, result) = mightFail {
+    let (_, result) = mightFail {
       try returnInt()
     }
 
     #expect(result == 42)
-    #expect(error is NotAnError)
   }
 
   @Test("Simplified failed synchronous operation returns error")
@@ -70,7 +68,6 @@ enum TestError: Error, Equatable {
     // First operation
     #expect(results[0].success)
     #expect(results[0].result == 1)
-    #expect(results[0].error is NotAnError)
 
     // Second operation
     #expect(!results[1].success)
@@ -80,7 +77,6 @@ enum TestError: Error, Equatable {
     // Third operation
     #expect(results[2].success)
     #expect(results[2].result == 3)
-    #expect(results[2].error is NotAnError)
   }
 
   @Test("Switching error type")
@@ -100,20 +96,12 @@ enum TestError: Error, Equatable {
     let (error, _, success) = mightFail {
       try buyFavoriteSnack(person: "Alice", vendingMachine: vendingMachine)
     }
-    guard success else {
-      switch error {
-      case VendingMachineError.invalidSelection:
-        #expect(Bool(false), "The error should be vending machine error")
-      case VendingMachineError.outOfStock:
-        #expect(Bool(false), "The error should be vending machine error")
-      case VendingMachineError.insufficientFunds(_):
-        #expect(Bool(true))
-      default:
-        #expect(Bool(false), "The error should be vending machine error")
-      }
+    #expect(!success)
+    guard case VendingMachineError.insufficientFunds(let needed) = error else {
+      Issue.record("Expected insufficient funds")
       return
     }
-    #expect(Bool(false), "The error should have been handled")
+    #expect(needed == 2)
   }
 
   // MARK: - Asynchronous Tests
@@ -122,23 +110,19 @@ enum TestError: Error, Equatable {
   func testSuccessfulAsync() async throws {
 
     @Sendable func returnString() async throws -> String {
-      try await Task.sleep(nanoseconds: 1_000_000)
       return "Async Success"
     }
-    let (error, result, success) = await mightFail {
+    let (_, result, success) = await mightFail {
       try await returnString()
     }
 
     #expect(success)
     #expect(result == "Async Success")
-    #expect(error is NotAnError)
   }
 
   @Test("Failed asynchronous operation returns error")
   func testFailedAsync() async throws {
-    let (error, result, success): (error: any Error, result: Any?, success: Bool) = await mightFail
-    {
-      try await Task.sleep(nanoseconds: 1_000_000)
+    let (error, result, success) = await mightFail { () async throws -> Int in
       throw TestError.withMessage("Async failure")
     }
 
@@ -149,19 +133,16 @@ enum TestError: Error, Equatable {
 
   @Test("Simplified successful asynchronous operation returns correct result")
   func testSimplifiedSuccessAsync() async throws {
-    let (error, result) = await mightFail {
-      try await Task.sleep(nanoseconds: 1_000_000)
+    let (_, result) = await mightFail { () async in
       return 42
     }
 
     #expect(result == 42)
-    #expect(error is NotAnError)
   }
 
   @Test("Simplified failed asynchronous operation returns error")
   func testSimplifiedFailureAsync() async throws {
-    let (error, result): (error: any Error, result: Any?) = await mightFail {
-      try await Task.sleep(nanoseconds: 1_000_000)
+    let (error, result) = await mightFail { () async throws -> Int in
       throw TestError.simple
     }
 
@@ -172,15 +153,12 @@ enum TestError: Error, Equatable {
   @Test("Multiple asynchronous operations handle mixed results")
   func testMultipleAsync() async throws {
     @Sendable func func1() async throws -> Int {
-      try await Task.sleep(nanoseconds: 1_000_000)
       return 1
     }
     @Sendable func func2() async throws -> Int {
-      try await Task.sleep(nanoseconds: 1_000_000)
       throw TestError.simple
     }
     @Sendable func func3() async throws -> Int {
-      try await Task.sleep(nanoseconds: 1_000_000)
       return 3
     }
 
@@ -195,7 +173,6 @@ enum TestError: Error, Equatable {
     // First operation
     #expect(results[0].success)
     #expect(results[0].result == 1)
-    #expect(results[0].error is NotAnError)
 
     // Second operation
     #expect(!results[1].success)
@@ -205,107 +182,50 @@ enum TestError: Error, Equatable {
     // Third operation
     #expect(results[2].success)
     #expect(results[2].result == 3)
-    #expect(results[2].error is NotAnError)
   }
 
-  // MARK: - When value is optional
-
-  @Test("Handling nil values")
-  func testNilValues() throws {
-    func returnStringOptional() throws -> String? {
-      return nil
-    }
-    let (error, result, success) = mightFail {
-      try returnStringOptional()
-    }
-
-    guard let result else {
-      print("failed and there is an error")
-      throw TestError.withMessage("Failed operation")
-    }
-
-    guard let result else {
-      // this is just checking if there's a value
-      // should have no value in this case
-      #expect(success)
-      #expect(result == nil)
-      #expect(error != nil)
+  @Test("A successful lookup can have no value")
+  func optionalResults() {
+    let (_, missing, succeeded) = mightFail { () -> String? in nil }
+    #expect(succeeded)
+    guard let missing else {
+      Issue.record("The lookup succeeded, so the outer optional should contain its result")
       return
     }
+    #expect(missing == nil)
 
-    throw TestError.withMessage("Failed operation \(result)")
-  }
-
-  @Test("Handling optional values")
-  func testOptionalValues() throws {
-    func returnStringOptional() throws -> String? {
-      return "Hello"
-    }
-    let (error, result, success) = mightFail {
-      try returnStringOptional()
-    }
-
-    guard let result else {
-      print("failed and there is an error \(error)")
-      throw TestError.withMessage("Failed operation")
-    }
-    guard let result else {
-      // just checking if there's a value
-      throw TestError.withMessage("Failed operation")
-    }
-
+    let (_, found, success) = mightFail { () -> String? in "Sam" }
     #expect(success)
-    #expect(result == "Hello")
-    #expect(error != nil)
+    #expect(found == .some(.some("Sam")))
   }
 
-  // Add these tests in the "Asynchronous Tests" section
-  @Test("Handling async nil values")
-  func testAsyncNilValues() async throws {
-    @Sendable func returnStringOptional() async throws -> String? {
-      return nil
+  @Test("A synchronous decode inside an async function keeps the local failure guard")
+  func decodeAfterLoading() async throws {
+    @Sendable func load() async throws -> Data { Data("[1,2]".utf8) }
+    let (loadError, data) = await mightFail { try await load() }
+    guard let data else { throw loadError }
+    let decoder = JSONDecoder()
+    let (decodingError, values) = mightFail {
+      try decoder.decode([Int].self, from: data)
     }
-    let (error, result, success) = await mightFail {
-      try await returnStringOptional()
-    }
-    guard let result else {
-      print("failed and there is an error")
-      throw TestError.withMessage("Failed operation")
-    }
-    guard let result else {
-      // this is just checking if there's a value
-      // should have no value in this case
-      #expect(success)
-      #expect(result == nil)
-      #expect(error != nil)
-      return
-    }
-
-    throw TestError.withMessage("Failed operation \(result)")
-
+    guard let values else { throw decodingError }
+    #expect(values == [1, 2])
   }
 
-  @Test("Handling async optional values")
-  func testAsyncOptionalValues() async throws {
-    @Sendable func returnStringOptional() async throws -> String? {
-      return "Hello"
-    }
-    let (error, result, success) = await mightFail {
-      try await returnStringOptional()
-    }
-
-    guard let result else {
-      print("failed and there is an error \(error)")
-      throw TestError.withMessage("Failed operation")
-    }
-    guard let result else {
-      // just checking if there's a value
-      throw TestError.withMessage("Failed operation")
+  @Test("An async lookup uses a fallback only when it succeeded without a name")
+  func asyncLookup() async throws {
+    func name(_ lookup: @Sendable () async throws -> String?) async throws -> String {
+      let (error, result) = await mightFail(lookup)
+      guard let result else { throw error }
+      return result ?? "Guest"
     }
 
-    #expect(success)
-    #expect(result == "Hello")
-    #expect(error != nil)
+    let found = try await name { "Sam" }
+    let missing = try await name { nil }
+    #expect(found == "Sam")
+    #expect(missing == "Guest")
+    await #expect(throws: TestError.simple) {
+      try await name { throw TestError.simple }
+    }
   }
-
 }
